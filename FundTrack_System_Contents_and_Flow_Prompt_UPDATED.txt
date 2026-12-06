@@ -1,0 +1,243 @@
+FUNDTRACK – SYSTEM CONTENTS AND WORKFLOW PROMPT
+
+Create or update the FundTrack system, a school budget transparency and monitoring system for managing event and organization funds. The system should allow authorized users to plan budgets, submit and approve budget requests, allocate funds, record expenses, submit liquidation documents, generate reports, and monitor all activities.
+
+IMPORTANT INSTRUCTIONS
+- Keep the system flow organized and consistent across all modules.
+- Use the same Event/Organization records throughout the system. Do not create unrelated or duplicate event names in different modules.
+- Connect all related records through the database using their proper IDs and relationships.
+- A budget request must be reviewed and approved before its amount is included in the approved allocation.
+- Expenses must be recorded under an existing Event/Organization and should not exceed the available allocated balance.
+- Liquidation must be connected to the expenses or disbursement it supports. Store the OR number and receipt information.
+- Update dashboard totals, balances, statuses, reports, transparency records, and audit logs whenever a related record changes.
+- Do not use sample or hardcoded totals for actual system data. Read and calculate values from the database.
+- Preserve the existing database structure and code organization unless a change is necessary. If a database change is needed, explain it and keep existing data and relationships safe.
+- Provide working Add, View, Edit, Delete, Approve, Reject, Generate PDF, and Export Excel functions wherever listed. Apply role-based permissions.
+- Ask for confirmation before deleting records. Do not permanently delete financial records if doing so would break financial history; use an appropriate archive or status approach when needed.
+
+MAIN MENU CONTENTS
+
+1. DASHBOARD
+Display an overview of the school's budget information:
+- Total Budget
+- Total Expenses
+- Remaining Balance
+- Pending Requests
+- Budget Overview
+- Budget Alert
+- Upcoming Events & Allocations
+- Recent Activities
+
+The dashboard should calculate its figures from saved records. Budget alerts should identify low or insufficient balances, pending requests, or other important budget conditions. Recent Activities should show the latest relevant system actions.
+
+2. BUDGET PLANNING
+Display the planned budgets for each Event/Organization with these columns:
+- Event/Organization
+- Category
+- Total Budget
+- Status
+- Actions: View, Edit, Delete
+
+This module is where an authorized user creates and manages the planned budget for an event or organization. Each record should have a unique ID and should be available for selection in related modules.
+
+3. BUDGET ALLOCATION
+Display the approved budget distribution with these columns:
+- Event/Organization
+- Allocated Budget
+- Spent
+- Remaining
+- Status
+
+The allocated amount must come from an approved budget or approved request. Spent should be calculated from recorded expenses. Remaining should be calculated as Allocated Budget minus Spent. Update the status based on the allocation and remaining balance.
+
+4. BUDGET REQUESTS
+Display submitted budget requests with these columns:
+- Event/Organization
+- Amount
+- Purpose
+- Status
+- Actions: View
+
+Authorized users can submit a request for a new budget or additional funds for an existing event or organization. A request should initially have a Pending status and must be sent to the Approval Workflow. Do not automatically add a pending request to the approved allocation.
+
+5. APPROVAL WORKFLOW
+Display requests for review with these columns:
+- Event/Organization
+- Amount
+- Purpose
+- Requested By
+- Status
+- Actions: Approve, Reject
+
+Authorized approvers can review each pending request and approve or reject it. Save the decision, approver, date, and any remarks. When approved, update the request status and make the approved amount available for the appropriate budget allocation. When rejected, update the status and do not add the amount to the allocation. Prevent the same request from being approved more than once.
+
+6. EXPENSE RECORDS
+Display recorded expenses with these columns:
+- Date
+- Event/Organization
+- Category
+- Description
+- Amount
+- Actions: Edit, Delete
+
+Authorized users can record expenses under an existing Event/Organization and category. Validate that the amount is valid and does not exceed the available allocated balance. When an expense is saved, automatically update the Spent and Remaining values in Budget Allocation and the related dashboard and reports. Keep a record of changes for audit purposes.
+
+7. LIQUIDATION
+Display liquidation records with these columns:
+- Event/Organization
+- OR Number
+- Receipt
+- Status
+- Date
+- Actions: View
+
+Users should submit the required liquidation details and receipt or proof of expense. Store the OR number, receipt file or reference, submission date, and status. Authorized reviewers should be able to check the submitted documents and update the liquidation status. Connect each liquidation to its related event and expense or disbursement so that the records can be traced.
+
+8. REPORTS
+Provide the following report types:
+- Financial Summary
+- Expense Report
+- Budget Report
+- Event Report
+
+Include:
+- Select Period
+- Generate PDF
+- Export Excel
+- Total Budget
+- Total Expenses
+- Remaining
+
+Reports should use the selected date or reporting period and retrieve information from the database. The financial summary should calculate Total Budget, Total Expenses, and Remaining. Generated files should reflect the selected period and current saved records.
+
+9. TRANSPARENCY VIEW
+Display financial activities in a readable view with these columns:
+- Date
+- Event/Organization
+- Action
+- Amount
+- By
+
+Provide filters or tabs for:
+- All Records
+- Budgets
+- Expenses
+- Requests
+- Liquidations
+
+Show only information that the viewer is authorized to see. This module is intended to make budget activities easier to monitor and understand. Do not expose passwords, security answers, or other confidential account information.
+
+10. USER MANAGEMENT
+Display user accounts with these columns:
+- Username
+- Full Name
+- Role
+- Status
+- Actions: Edit, Delete
+
+Administrators can manage user details, roles, and account status. Apply role-based access so users can only open and perform actions allowed for their assigned role. Protect account credentials and never display stored passwords.
+
+11. AUDIT TRAIL
+Display system activity with these columns or details:
+- Date & Time
+- User
+- Activity
+
+Include:
+- All Activities
+- Export Log
+
+Record important actions such as login, logout, adding or editing records, deletion or archiving, request submission, approval, rejection, expense recording, and liquidation updates. Each log should identify the user and date/time. Ordinary users must not be able to edit audit records.
+
+12. SETTINGS
+Include:
+- System Preferences
+- Account Settings
+
+System Preferences should contain general system options available to administrators. Account Settings should allow users to manage permitted personal account details and change their password securely.
+
+13. LOGOUT
+Include:
+- End Session
+- Return to Login Page
+
+When the user logs out, safely end the active session and return to the login page. Do not delete or alter saved budget and financial records.
+
+COMPLETE SYSTEM FLOW
+
+Follow this order so the modules work together:
+
+STEP 1 – USER LOGIN
+The user logs in using a registered account. The system checks the account and role, starts the session, and displays the modules permitted for that role.
+
+STEP 2 – BUDGET PLANNING
+An authorized user creates the Event/Organization budget plan. The user enters the event or organization, category, proposed total budget, and other required details. The system saves the plan with a unique record ID and an appropriate initial status.
+
+STEP 3 – BUDGET REQUEST
+When funds need to be requested or additional funds are needed, the authorized user submits a Budget Request. The request is linked to the correct Event/Organization and contains the requested amount and purpose. Its initial status is Pending.
+
+STEP 4 – APPROVAL WORKFLOW
+An authorized approver reviews the pending request. If approved, the system changes its status to Approved and allows the approved amount to be included in the related allocation. If rejected, the system changes its status to Rejected and does not add the requested amount to the allocation. The system records who made the decision and when.
+
+STEP 5 – BUDGET ALLOCATION
+The system or authorized user records the approved allocation for the Event/Organization. The allocation must be based on the approved budget or approved request, not on a pending or rejected request. The system displays the allocated amount, total spent, remaining balance, and status.
+
+STEP 6 – EXPENSE RECORDING
+When an expense occurs, an authorized user records its date, Event/Organization, category, description, and amount. The system checks the available balance before saving. Once saved, the expense updates the allocation's Spent and Remaining values.
+
+STEP 7 – LIQUIDATION
+The user submits the liquidation details and supporting receipt or OR information for the related expense or disbursement. The authorized reviewer checks the submission and updates its status. The liquidation record remains linked to the correct Event/Organization and financial transaction.
+
+STEP 8 – DASHBOARD AND TRANSPARENCY UPDATES
+After every successful transaction or status change, the system refreshes the relevant dashboard figures, budget alerts, recent activities, and transparency records. The figures must match the saved database records.
+
+STEP 9 – REPORT GENERATION
+Authorized users select a reporting period and generate a Financial Summary, Expense Report, Budget Report, or Event Report. The system calculates the totals using the records within the selected period and allows PDF or Excel export.
+
+STEP 10 – AUDIT TRAIL
+The system records important user actions throughout the process. Administrators can review and export the activity log for monitoring and accountability.
+
+STEP 11 – SETTINGS AND LOGOUT
+Users can access the settings allowed by their role. When finished, they log out to end the session and return to the login page.
+
+REQUIRED RELATIONSHIPS AND VALIDATION
+- Every budget plan, request, allocation, expense, and liquidation must be linked to the correct Event/Organization using database IDs.
+- Use one consistent Event/Organization record across all modules.
+- Only approved requests can contribute to approved allocations.
+- Pending and rejected requests must not increase the available allocation.
+- Expenses must be linked to an existing allocation and must be checked against its remaining balance.
+- Remaining Balance = Allocated Budget - Total Expenses.
+- Dashboard and report totals must be calculated from database records, not manually typed values.
+- A liquidation record must be traceable to its related expense or disbursement.
+- Important actions and status changes must be recorded in the Audit Trail.
+- Deleting or editing a record must not silently create incorrect totals or orphaned related records.
+- Apply validation, confirmation messages, error handling, and role permissions consistently.
+
+
+
+14. UI REDESIGN AND LAYOUT REFERENCE
+Update the existing FundTrack UI to use the clean, modern dashboard layout shown in the attached reference screenshots. Treat the screenshots as layout inspiration, not as a library system to copy. Keep FundTrack's own modules, data, and functions.
+
+DESIGN REQUIREMENTS
+- Use a clear left sidebar for navigation, with grouped menu sections, icons, and a visible active-page state.
+- Include a compact top bar with the current page title, appropriate account controls, and useful actions where relevant.
+- Use a spacious content area with consistent alignment, readable typography, clean cards, tables, and subtle borders/shadows.
+- Make the dashboard easy to scan: summary cards near the top, followed by budget charts/overview, alerts, upcoming events, and recent activity as appropriate.
+- Apply the same visual system to all modules so the pages feel consistent.
+- Make the UI responsive and usable on desktop, tablet, and mobile; the sidebar should collapse into a mobile navigation/menu.
+- Use accessible contrast, clear labels, visible focus states, and sensible spacing.
+- Do NOT use the rose/pink theme shown in the reference. Do not add or force a rose color theme or theme selector. Use a neutral, professional palette (such as white/light gray surfaces with dark text and restrained blue, teal, or other non-rose accent colors).
+- Do not change the underlying FundTrack workflow or remove any existing features just to match the visual reference.
+
+15. ACCOUNT REGISTRATION AND PROFILE DETAILS
+Add the following student profile fields to the account creation/registration form and save them to the database: Department and Course & Year Level. These are profile details and should not be required to be typed again every time a user logs in.
+- Department: text input or appropriate selectable options based on the school's departments.
+- Course & Year Level: text input or appropriate selectable options (for example, BSIT 2nd Year), based on the school's actual course offerings.
+- Validate required fields and display clear validation messages.
+- Show the saved Department and Course & Year Level on the user's profile/account details and, where useful, on the dashboard profile summary.
+- Include these fields in account editing/user management, and ensure updates are saved and displayed consistently.
+- Preserve existing account data and avoid breaking current users. If a database migration is needed, make it safely and explain the changes.
+- Keep the actual login form focused on the existing login credentials; use the Department and Course & Year Level fields during registration/profile setup rather than asking for them on every login.
+
+EXPECTED RESULT
+The final FundTrack system should have a clear and connected workflow from budget planning and request submission to approval, allocation, expense recording, liquidation, reporting, transparency monitoring, and auditing. All modules should use consistent database records so that information remains accurate, updated, and easy to trace.

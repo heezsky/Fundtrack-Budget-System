@@ -1,0 +1,5 @@
+customtkinter>=5.2.2
+psycopg2-binary>=2.9.9
+python-dotenv>=1.0.1
+Pillow>=10.0.0
+PyMuPDF>=1.24.0  # Optional in-app PDF preview; external viewer fallback remains available.

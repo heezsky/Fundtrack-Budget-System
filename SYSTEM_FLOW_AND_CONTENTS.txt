@@ -1,0 +1,696 @@
+================================================================================
+FUNDTRACK - SYSTEM FLOW AND CONTENTS
+University Budget Monitoring System (Marikina Polytechnic College)
+================================================================================
+
+This file explains what FundTrack is, what every screen contains, how the
+records move through the system, what is stored in the database, and which
+rules and security checks apply. It is a companion to README.md (setup) and
+docs/MONITORING_CHANGES.md (feature decisions and test results).
+
+
+--------------------------------------------------------------------------------
+1. WHAT FUNDTRACK IS
+--------------------------------------------------------------------------------
+
+FundTrack is a Windows/desktop application written in Python with
+CustomTkinter. It records and monitors a school's budget:
+
+  - the yearly budget plan of each event / organization,
+  - how much of each plan is allocated,
+  - the expenses actually recorded against an allocation,
+  - budget requests and their approval,
+  - liquidations (the receipts that prove an expense was paid),
+  - the calendar of budget-related events,
+  - the people who use the system and what they did.
+
+FundTrack is a MONITORING and RECORD-MANAGEMENT system. It does not move
+money, connect to a bank, release government funds, or approve anything
+automatically. Every financial figure comes from records a person saved.
+
+
+--------------------------------------------------------------------------------
+2. TECHNOLOGY AND HOW IT CONNECTS
+--------------------------------------------------------------------------------
+
+  Language / UI : Python 3 + CustomTkinter (Tkinter widgets, ttk tables)
+  Database      : Supabase PostgreSQL, reached directly with psycopg2
+  Connection    : one long-lived connection for the whole session, reopened
+                  automatically if the pooler drops it
+  Credentials   : FundTrack/.env (git-ignored), read at startup
+  Email         : Python smtplib, SMTP settings in the same .env
+  Exports       : PDF and Excel written locally by core/exporting.py
+  Files         : receipts stored inside the database (attachments table)
+
+Startup sequence (main.py):
+  1. create_database() checks that every required table exists.
+  2. The main window opens on the Login screen.
+  3. A failed check or connection shows a plain error dialog, never a
+     stack trace.
+
+There is no web backend and no Supabase Auth session: the desktop client
+talks to Postgres with the connection string that the owner puts in .env.
+
+
+--------------------------------------------------------------------------------
+3. FIRST-TIME SETUP (SHORT VERSION)
+--------------------------------------------------------------------------------
+
+  1. python -m pip install -r requirements.txt
+  2. Copy .env.example to .env and fill in:
+        SUPABASE_DB_URL      Supabase Session Pooler URI (port 5432)
+        SMTP_HOST            e.g. smtp.gmail.com
+        SMTP_PORT            587 for STARTTLS, 465 for SSL
+        SMTP_USE_SSL         true only for port 465
+        SMTP_USERNAME        the mailbox that sends the mail
+        SMTP_PASSWORD        Gmail App Password (spaces are ignored)
+        SMTP_FROM_EMAIL      the From address
+  3. Run the SQL files in docs/migrations/ once each, in order:
+        001_password_reset_codes.sql
+        002_monitoring_security.sql
+        003_budget_plan_attachments.sql
+     All migrations are additive and safe to run again.
+  4. python main.py
+
+
+--------------------------------------------------------------------------------
+4. ACCOUNTS, SIGN-IN AND SESSIONS
+--------------------------------------------------------------------------------
+
+LOGIN SCREEN
+  One white rounded card centered on a light gray-blue page (no side panel).
+  Content, top to bottom, all centered:
+    - MPC logo, then "FundTrack", then "Marikina Polytechnic College".
+    - "Welcome back" and the subtitle "Log in to the school budget monitoring
+      system."
+    - "Email or Username" field with the placeholder "Your email or username".
+    - "Password" field with a Show/Hide button; toggling never clears what was
+      typed.
+    - One row with "Remember me" (checkbox, left) and "Forgot password?"
+      (link, right).
+    - Error line, then a wide navy "Log in" button that shows "Logging in…"
+      and is disabled while a sign-in is running, so it cannot be submitted
+      twice.
+    - "New to FundTrack? Create an account" as one centered line.
+    - The centered footer "By using this service, you agree to the MPC Online
+      Services Terms of Use and Privacy Policy." There is no copyright line.
+  Extra keys are not mixed into the card, and the card sizes itself from its
+  content, so nothing is clipped at smaller window sizes.
+
+CREATE ACCOUNT
+  Fields: Full Name, Username, Email, School ID, Role, Department,
+  Course & Year Level, Password, Confirm Password.
+  Rules:
+    - Username 3-50 characters, letters/numbers/dot/dash/underscore, unique
+      ignoring capitalization and surrounding spaces.
+    - Email must look like name@example.com, unique ignoring case.
+    - School ID 2-30 characters of A-Z, 0-9 and hyphen; typing is
+      uppercased automatically; unique ignoring case.
+    - Password 8-256 characters with at least one uppercase letter, one
+      lowercase letter, one number and one special character; "%" does NOT
+      count as a special character, and spaces are not allowed. A live
+      checklist shows each rule.
+    - A new Staff account is created Inactive and must be activated by a Full
+      Admin. Student accounts can sign in immediately.
+  Input filtering (typing and paste):
+    - Full Name and Department keep letters and spaces only; numbers and
+      symbols are blocked as they are entered and stripped from pasted text.
+      Helper text says "Letters and spaces only."
+    - Email keeps only the characters an address can contain (letters,
+      numbers, @ . _ - +); spaces and other symbols are blocked, a live hint
+      reports the format, and a complete valid address is still required
+      before saving.
+    - Username and Password cannot contain spaces; the space key and pasted
+      spaces are dropped. All other existing username and password rules stay.
+
+SIGN IN
+  - Username or email plus password. Passwords are stored as salted scrypt
+    hashes; older SHA-256/plain values are upgraded after a successful login.
+  - The identifier is trimmed before lookup; the password is never trimmed or
+    changed.
+  - Remember me stores only the email or username in
+    .fundtrack_prefs.json (outside the database, git-ignored) and prefills it
+    next time; unticking the box forgets it immediately. No password, hash or
+    token is ever stored, and the checkbox does not keep the user signed in,
+    because signing in is a direct database check rather than a token session.
+  - Five failed attempts for the same username within 15 minutes lock that
+    username for 15 minutes. The count is stored in the database, so closing
+    and reopening the app does not reset it. A good sign-in clears it.
+  - Inactive accounts cannot sign in.
+
+SESSION
+  - The session ends automatically after 30 minutes without activity
+    (mouse or keyboard) and returns to the login screen.
+  - Logout asks for confirmation and is written to the audit trail.
+
+FORGOT PASSWORD (three steps)
+  1. Enter the account email.
+  2. Enter the 6-digit code sent by email (10 minutes, single use, 5 wrong
+     attempts, resend after 60 seconds, 5 requests per hour).
+  3. Enter and confirm the new password (same policy and checklist, spaces
+     refused as they are typed or pasted).
+  Only a hash of the code is stored, in password_reset_codes.
+
+
+--------------------------------------------------------------------------------
+5. ROLES AND PERMISSIONS
+--------------------------------------------------------------------------------
+
+  Admin (Full Admin)
+    Everything: budget plans, allocations, approvals, expenses,
+    liquidations, calendar, users, audit trail, settings. The only role that
+    can enable/disable an account or permanently delete an inactive account.
+
+  Restricted Admin
+    Same management screens as Admin, but cannot enable/disable or delete
+    accounts. The Account Status field is not shown in the edit form, and the
+    disable/delete handlers refuse the action as well.
+
+  Staff
+    Dashboard, records, reports, transparency: view. Can record expenses and
+    submit liquidations. Cannot manage plans, allocations, approvals, users
+    or the audit trail.
+
+  Student
+    View only: dashboard, budget pages, reports and transparency. Cannot add,
+    edit or delete records or export reports.
+
+  Nobody can approve or reject their own budget request, including an Admin.
+
+
+--------------------------------------------------------------------------------
+6. SIDEBAR AND WINDOW LAYOUT
+--------------------------------------------------------------------------------
+
+MENU
+  Dashboard
+  Budget Planning
+  Budget Allocation
+  Expense Records
+  Budget Requests           (red badge: number of Pending requests, admins)
+  Approval Workflow         (admins only)
+  Liquidations
+
+REPORTS
+  Reports
+  Transparency View
+  Calendar                  (opens in its own window)
+
+SYSTEM
+  User Management           (admins only)
+  Audit Trail               (admins only)
+  Settings
+
+Bottom of the sidebar: signed-in name, role, and the Logout button.
+Pages are shown one at a time in a scrolling content area; the window supports
+light and dark appearance from Settings. "View only" notices appear for roles
+that may not change the records on that page.
+
+
+--------------------------------------------------------------------------------
+7. SCREEN BY SCREEN CONTENTS
+--------------------------------------------------------------------------------
+
+7.1 DASHBOARD
+  Greeting with the user's first name, pending request count, remaining
+  balance, role, department, course/year and today's date.
+  Six KPI cards:
+      Total budget | Allocated funds | Total expenses | Remaining balance |
+      Budget utilization % | Pending requests
+  Budget Alert card, listing the things that need attention now:
+      - pending budget requests,
+      - less than 10% of the allocated budget left,
+      - budget plans whose allocations exceed their planned total,
+      - allocations with no balance or under 10% left,
+      - overall utilization at/above the warning threshold,
+      - individual plans at/above the warning threshold (top 3),
+      - liquidations past their deadline (Overdue),
+      - liquidations due within 7 days.
+  Budget Overview card: allocated percentage bar plus Allocated, Unallocated
+  and Remaining after expenses.
+  Recent Expense Records table (latest 6) with a link to Expense Records.
+  Upcoming Events & Allocations table (next 4 calendar events).
+  Recent Activities table (latest 5 audit entries; account and sign-in rows
+  are hidden from non-Full-Admins).
+
+7.2 BUDGET PLANNING
+  Buttons: New Budget Plan, Funding Sources (both admin only).
+  Five KPI cards: Total Budget, Allocated Funds, Recorded Expenses,
+  Remaining Budget, Budget Utilization (percent + On Track / Warning /
+  Critical / Fully Utilized).
+  Budget Plans table: Event / Organization, Category, Funding Source,
+  Total Budget, Utilized %, Status (Pending / Active / Fully Allocated),
+  and View / Edit / Delete.
+  New / Edit Budget Plan form:
+      Event / Organization (choose an existing one or type a new name)
+      New Event / Organization (optional)
+      Category
+      Budget Year (four digits)
+      Total Budget (greater than zero)
+      Funding Source (from the admin-managed list, or "No funding source set")
+      Funding Reference (optional document title or number)
+  Rules: one plan per event per year; the total cannot be lower than what is
+  already allocated; a plan with allocations cannot change its event.
+  View shows event, funding source and reference, total, allocated, recorded
+  expenses, remaining and utilization.
+  Funding Sources window (admin): list of sources, Add Source, Rename, Turn
+  off/on. The list starts empty on purpose; turning a source off stops
+  offering it for new plans but keeps it on existing plans.
+
+7.3 BUDGET ALLOCATION
+  Three KPI cards: Total Budget, Allocated, Unallocated.
+  Allocation Distribution donut: share of allocated funds per event.
+  Allocations table: Event / Organization, Allocated, Spent, Remaining,
+  Status, Actions (View / Edit / Delete).
+  New / Edit Allocation form: Budget Plan, Event / Organization (or a new
+  name), Amount.
+  Rules: one allocation per event per plan; the amount cannot exceed what the
+  plan has left; it cannot be lower than what is already spent plus pending
+  unlinked liquidations; an allocation with expense/liquidation records
+  cannot move to another event. Deletes are blocked while records depend on
+  the allocation.
+
+7.4 BUDGET REQUESTS
+  Header with "New Request" (any signed-in user).
+  Status filter (All / Pending / Approved / Rejected) and a table of requests:
+  Event / Organization, Amount, Purpose, Status, and a single View action per
+  row. Decisions are made in the Approval Workflow, so this screen stays
+  read-only.
+  New request form: Event / Organization (or a new name), Budget Year,
+  Purpose (up to 500 characters), Requested Amount (greater than zero).
+  A new request is always Pending, including an administrator's own request;
+  the form says it will be reviewed by another administrator. Submitting
+  emails the administrators and refreshes the sidebar badge.
+
+7.5 APPROVAL WORKFLOW (admins)
+  Two views: "Pending Review" and "Decided".
+  Table: Event / Organization, Amount, Purpose, Requested By, Status, Actions.
+  Approve:
+    - opens a confirmation with an optional remarks box; if the request is
+      more than the plan has left, the dialog says by how much and that
+      approving raises the plan total;
+    - runs as one database transaction: lock the request, find the plan for
+      that event/year (create it when missing), raise the plan total if
+      needed, add to the existing allocation or create one, mark the request
+      Approved, record the reviewer and time;
+    - writes audit rows for the request, the allocation and any budget change,
+      then emails the requester.
+  Reject:
+    - requires a written reason (the reject button refuses an empty reason);
+    - stores the reason in remarks, records the reviewer and time, audits and
+      emails the requester with the reason.
+  A request can never be decided twice, and never by its own requester (the
+  screen and a database trigger both enforce this).
+
+7.6 EXPENSE RECORDS
+  Three KPI cards: Total Expenses, This Month, Last Expense.
+  Filters: date period (All Dates / This Month / Last 30 Days / This Year),
+  Event / Organization, and a description search.
+  Table: Date, Event / Organization, Category, Description, Amount, Actions
+  (Docs, Edit, Delete). The subtitle shows how many records matched and their
+  total; the table shows the latest 50 and says so.
+  New / Edit Expense form: Allocation, Date (YYYY-MM-DD), Category,
+  Description (up to 255 characters), Amount (greater than zero).
+  Rules: an expense cannot exceed the allocation's available balance
+  (allocated minus recorded expenses minus pending unlinked liquidations);
+  an expense with liquidations cannot be moved to another allocation and
+  cannot be reduced below its linked liquidation total; a delete is blocked
+  while liquidations exist. Every save is audited.
+
+7.7 LIQUIDATIONS
+  Status filter buttons: All / Pending / Under Review / Released / Rejected /
+  Overdue. "Overdue" is not a stored status: it is an open liquidation
+  (Pending or Under Review) whose deadline has passed.
+  Table: Event / Organization, OR Number, Receipt reference, Due date,
+  Status, Actions.
+  Actions per row:
+      View      full details (see below)
+      Docs (n)  receipts and supporting documents
+      History   every recorded review step for this record
+      Review    move Pending to Under Review (admin)
+      Release   approve the documents (admin, open records only)
+      Reject    refuse with a mandatory reason (admin, open records only)
+      Edit      edit a Pending record (admin)
+      Delete    delete a Pending or Rejected record (admin)
+      Resubmit  for a Rejected record: creates a new Pending record linked to
+                the rejected one, keeping the old record and its reason
+  New / Edit Liquidation form:
+      Allocation
+      Supporting Expense      (must belong to the same allocation)
+      Amount                  (cannot exceed the supporting expense)
+      Method (Cash / Check / Bank Transfer ...)
+      Recipient / Vendor
+      OR Number               (required)
+      Receipt / Proof         (required reference or file name)
+      Reference No            (optional)
+      Description             (optional)
+      Submission Deadline     (YYYY-MM-DD; open records past it are Overdue)
+      Linked Approved Request (optional)
+  Rules: documents for one expense cannot total more than the expense; a
+  release is a review action and is never automatic; a rejection always
+  carries a reason. Every status change is copied into liquidation_history by
+  a database trigger.
+  View shows: number, event, year, amount, method, recipient, OR number,
+  receipt reference, reference number, remarks, status (including Overdue),
+  deadline, submission count, attached document count, who submitted and
+  when, rejection reason, linked approved request, the reviewer and review
+  time, allocation total, spent so far, left in the allocation, and for a
+  linked expense: its amount, how much is documented, and what is still
+  unliquidated.
+
+7.8 REPORTS
+  Report types: Budget Report, Expense Report, Event Report.
+  Periods: All Time, This Year, This Month, Last 30 Days, or a custom
+  "YYYY-MM-DD to YYYY-MM-DD" range.
+  Each report shows Total Budget, Total Expenses and Remaining, draws the
+  relevant chart/table, and can be exported to PDF or Excel. The Budget
+  Report includes the Funding Source column.
+  Remaining is the allocated budget less all expenses dated up to the end of
+  the period.
+
+7.9 TRANSPARENCY VIEW
+  Cards: Total Budget, Total Spent, Remaining (percent and amount).
+  Budget Status bar, Recent Transactions, Event Distribution donut, Budget
+  Breakdown table (Year, Event / Organization, Funding Source, Allocated,
+  Expenses, Balance), and an Activity list filtered by record type.
+  It shows summaries only. Receipts, documents, emails, OR numbers and other
+  private details are never displayed here.
+
+7.10 CALENDAR (own window)
+  Month grid with the days that have events marked, a side list of that day's
+  events, and month navigation. Admins create, edit and delete events (title,
+  date, details). Creating, changing or cancelling an event emails the active
+  administrators and Staff. Event reminders for events within the next few
+  days are sent once per session, when the dashboard is opened.
+
+7.11 USER MANAGEMENT (admins)
+  Create-account form (Full Name, Username, Password, Role, Email, School ID,
+  Department, Course & Year Level) with the shared validation and placeholders.
+  Search box, paged user table (username, name, role, email, status, actions),
+  and View / Edit / Activate / Deactivate / Delete actions.
+  Edit: name, username, role, email, School ID, department, course/year, an
+  optional new password (no spaces, same policy, refused at input), and
+  (Full Admin only) Account Status.
+  Rules: cannot deactivate or delete your own account; at least one active
+  Full Admin must remain; an account must be deactivated before it can be
+  deleted; deleting requires your admin password; a user still referenced by
+  financial records cannot be permanently deleted and should stay deactivated.
+  Changing an account emails the owner, and every change is audited.
+
+7.12 AUDIT TRAIL (admins, read only)
+  Filters: Record Type (All Records, Budgets, Allocations, Expenses, Budget
+  Requests, Liquidations, Funding Sources, Users, Calendar, Sessions),
+  Activity (All Activities, Created, Updated, Deleted, Uploaded, Approved,
+  Rejected, Released, Disabled, Activated, Deactivated, Login, Logout) and a
+  keyword search over user, record and values.
+  Table: number, Date & Time, User, Activity, Record Type, Record, Changes,
+  View. View shows the full previous and new values.
+  Export Log saves the filtered log to PDF or Excel.
+  Shows the latest 200 rows and says so when more match.
+  The log is append-only: the application never updates or deletes audit rows,
+  and the database refuses any UPDATE or DELETE on audit_logs.
+
+7.13 SETTINGS
+  Account Settings card: your name, username, role, email, School ID,
+  department and course/year.
+  Edit Profile: Full Name, Username, Email, School ID, Department, Course &
+  Year Level, using the shared validation. Requires your current password.
+  Change Password: current password, new password, confirm. The new password
+  refuses spaces at input and follows the same policy and checklist as
+  everywhere else. Emails you a notice.
+  System Preferences (admins only): Appearance light or dark.
+  Session: Signed-in account and the Log Out button.
+
+7.14 DOCUMENTS WINDOW (shared by expenses and liquidations)
+  Lists the files attached to the record with name, size, upload date, uploader
+  and Open / Save / Delete buttons; "Add Document" opens a file picker.
+  Accepts PDF, JPG and PNG up to 5 MB. The extension and the file's first bytes
+  are both checked, so a renamed executable is refused. A database failure is
+  reported as a failed lookup, not as an empty list. Uploads and deletes are
+  audited. Files are stored privately and never appear in the Transparency
+  View.
+
+
+--------------------------------------------------------------------------------
+8. END-TO-END FLOWS
+--------------------------------------------------------------------------------
+
+A. SET UP A YEAR (admin)
+   Budget Planning -> New Budget Plan (event, category, year, total, funding
+   source) -> Budget Allocation -> New Allocation (plan, event, amount).
+   Repeat per event. Optionally manage the funding-source list first.
+
+B. ASK FOR MORE MONEY (any user)
+   Budget Requests -> New Budget Request (event, year, purpose, amount).
+   The request is Pending, the sidebar badge increases, and administrators
+   receive an email.
+   Approval Workflow -> approve or reject. Approval increases the allocation
+   (creating or raising the plan when needed) in one transaction; rejection
+   requires a reason. The requester receives an email either way.
+
+C. SPEND AND PROVE IT (Staff or Admin)
+   Expense Records -> Add Expense against an allocation (validated against the
+   available balance) -> Docs -> Add Document to attach the receipt.
+   Liquidations -> New Liquidation for that expense (OR number, receipt
+   reference, deadline, optional approved request) and attach the OR scan.
+   An admin reviews it (Under Review), then Releases or Rejects with a reason.
+   A rejected record is corrected and resubmitted; the rejected record and its
+   reason remain in the history.
+
+D. ONBOARD A USER (Full Admin)
+   User Management -> create the account with a role -> Staff accounts are
+   Inactive until activated -> share the username; the user sets their own
+   password through Forgot Password.
+
+E. FOLLOW THE MONEY
+   Dashboard (utilization, alerts, overdue liquidations) ->
+   Reports (period PDF/Excel) -> Transparency View (public summary) ->
+   Audit Trail (who changed what, with old and new values).
+
+
+--------------------------------------------------------------------------------
+9. DATABASE TABLES AND WHAT THEY HOLD
+--------------------------------------------------------------------------------
+
+users                user_id, username, password (scrypt hash), role
+                     (Admin / Restricted Admin / Staff / Student), full_name,
+                     school_id, email, department, course_year, is_active,
+                     three security questions and hashed answers.
+events               event_id, event_name, organization, created_at.
+budgets              budget_id, event_id, budget_year, total_budget, category,
+                     funding_source_id, funding_reference, archived_at.
+funding_sources      funding_source_id, name (unique), is_active, created_at.
+categories           category_id, category_name (legacy cost centres).
+allocations          allocation_id, budget_id, category_id, event_id,
+                     allocated_amount, archived_at.
+expenses             expense_id, allocation_id, description, expense_date,
+                     amount, category, archived_at.
+attachments          attachment_id, expense_id or liquidation_id (exactly
+                     one), file_name, mime_type, file_size, content (bytea),
+                     uploaded_by, uploaded_at.
+budget_requests      budget_request_id, requested_by, event_id, budget_year,
+                     category_name, amount, purpose, status (Pending /
+                     Approved / Rejected), reviewed_by, reviewed_at,
+                     remarks, created_at, updated_at.
+liquidations         liquidation_id, expense_id, allocation_id, amount,
+                     method, recipient, reference_no, or_number, receipt,
+                     description, status (Pending / Under Review / Released /
+                     Rejected), submitted_by, submitted_at, reviewed_by,
+                     reviewed_at, approved_by, review_notes, remarks,
+                     due_date, rejection_reason, budget_request_id,
+                     resubmission_of, submission_count, created_at,
+                     updated_at.
+liquidation_history  history_id, liquidation_id, action, old_status,
+                     new_status, remarks, acted_by, acted_at (append-only).
+calendar_events      event_id, event_date, title, details, created_by,
+                     created_role, created_at, updated_at.
+audit_logs           log_id, changed_at, username, role, action, table_name,
+                     record_id, label, old_values, new_values (append-only).
+audit_trail          legacy table, not used by the current screens.
+password_reset_codes reset_id, email, user_id, code_hash, attempts,
+                     created_at, expires_at, verified_at, token_hash,
+                     token_expires_at, used_at.
+login_attempts       attempt_id, username, succeeded, attempted_at.
+
+Database-level rules (migration 002):
+  - audit_logs refuses UPDATE and DELETE.
+  - budget_requests refuses a decision where requester = reviewer, and a
+    rejection with an empty reason.
+  - liquidations refuse a review without a reviewer or a rejection without a
+    reason, and copy every status change into liquidation_history.
+  - expenses.amount > 0, liquidations.amount > 0, allocations >= 0,
+    budgets.total_budget > 0 (new rows).
+  - Row Level Security stays enabled; the new tables have no policy for the
+    public API roles, so a leaked anon key reads nothing.
+
+
+--------------------------------------------------------------------------------
+10. CALCULATIONS AND BUSINESS RULES
+--------------------------------------------------------------------------------
+
+  Total budget        sum of budgets.total_budget
+  Allocated           sum of allocations.allocated_amount
+  Expenses            sum of expenses.amount (the only spending figure)
+  Remaining balance   allocated - expenses (dashboard, records, reports)
+  Budget remaining    total budget - expenses
+  Unallocated         total budget - allocated
+  Utilization %       expenses / total budget x 100
+
+  All figures are calculated with Decimal and rounded to centavos, so screens
+  cannot disagree because of floating-point rounding.
+  Utilization thresholds (configurable with FUNDTRACK_* environment values):
+      below 75%   On Track
+      75% - 89%   Warning
+      90% - 99%   Critical
+      100%+       Fully Utilized
+
+  Liquidations are supporting documents, never extra spending: the expense is
+  counted once and the liquidation proves it.
+  An expense cannot exceed its allocation's available balance.
+  A liquidation cannot exceed its supporting expense, and all non-rejected
+  liquidations for one expense cannot total more than that expense.
+  Pending unlinked liquidations (legacy rows with no expense) still reserve
+  budget so the same money cannot be spent twice.
+  A plan cannot be lower than what is allocated to it.
+  An allocation cannot be lower than what is spent or reserved.
+
+  Email notifications are sent for: a new budget request (to administrators),
+  an approval or rejection (to the requester, with the reason), a calendar
+  event being created/changed/cancelled (to administrators and Staff), an
+  account change or password change (to the account owner), password reset
+  codes, and once-per-session calendar reminders. Mail is sent on a background
+  thread after the record is saved; a mail failure never undoes a save and is
+  reported as a short reason on stderr, without credentials.
+
+  Audit trail entries are written for: budget plan create/update/delete,
+  allocation create/update/delete, request submit/approve/reject, expense
+  create/update/delete, document upload/delete, liquidation
+  create/edit/review/release/reject/resubmit/delete, funding-source changes,
+  user create/edit/activate/deactivate/delete, calendar changes, login and
+  logout, and password changes.
+
+
+--------------------------------------------------------------------------------
+11. SECURITY BEHAVIOUR
+--------------------------------------------------------------------------------
+
+  - Passwords: salted scrypt; never stored or shown in plain text.
+  - Password reset: hashed single-use codes, 10-minute expiry, attempt limit,
+    resend cooldown, hourly limit.
+  - Lockout: 5 failures / 15 minutes -> 15-minute lock, stored in the database.
+  - Session: automatic sign-out after 30 idle minutes.
+  - Roles: enforced in the screen handlers (not only by hiding buttons);
+    Full Admin vs Restricted Admin for account status only.
+  - Separation of duties: no self-approval, rejection reasons mandatory,
+    enforced by screen and database triggers.
+  - Audit: append-only in the database; ordinary users cannot reach the
+    Audit Trail screen at all.
+  - Documents: type/size checked from extension and file signature, private
+    storage, hidden from the Transparency View, RLS enabled with no public
+    policy.
+  - Input validation in one place (core/security.py, core/finance.py): money
+    must be finite and positive, dates must be YYYY-MM-DD, IDs must exist,
+    status changes are re-checked under a row lock.
+  - Errors shown to users are plain sentences. Raw database errors and
+    credentials go to stderr only.
+  - Secrets stay in .env and never appear in code, logs or screens.
+
+
+--------------------------------------------------------------------------------
+12. FILE MAP
+--------------------------------------------------------------------------------
+
+main.py                     Startup, database check, window
+core/security.py            Hashing, password policy, username/email/School ID
+core/finance.py             Decimal money totals, utilization, thresholds
+core/attachments.py         Receipt validation and private storage
+core/login_guard.py         Failed-login lockout
+core/notifications.py       Email content and sending
+core/mailer.py              SMTP wrapper
+core/password_reset.py      Code/token lifecycle for password recovery
+core/exporting.py           PDF and Excel writers
+core/errors.py              Database error logging
+
+database/connection.py      Shared connection, query(), transaction, startup check
+database/queries.py         Shared financial total SQL
+database/audit.py           Writes audit_logs rows
+
+config/theme.py             Colours, fonts, page titles
+config/preferences.py       Remembered login identifier (.fundtrack_prefs.json)
+
+ui/app.py                   Window class, mixins, session lifetime
+ui/navigation.py            Sidebar navigation and screen switching
+ui/dialogs.py               Edit/delete dialogs (budget, allocation, expense,
+                            user) and the small form window
+ui/widgets/components.py    Shared cards, buttons, tables, dialogs, badges,
+                            password checklist
+ui/widgets/records.py       Role helpers, record detail views, table creation
+ui/widgets/attachments_ui.py Documents window
+ui/widgets/visuals.py       Charts, animations, layout helpers
+ui/widgets/icons.py         Sidebar icons
+
+ui/views/authentication.py  Login, create account, password recovery, logout
+ui/views/dashboard.py       Sidebar, dashboard content, alerts, badge
+ui/views/budget_planning.py Plans, funding sources, utilization
+ui/views/budget_allocation.py Allocations
+ui/views/budget_requests.py Requests and their review logic
+ui/views/approval_workflow.py Review queue
+ui/views/expenses.py        Expenses, receipts
+ui/views/liquidations.py    Liquidations, deadlines, review, resubmission
+ui/views/reports.py         Reports and exports
+ui/views/transparency.py    Public summary view
+ui/views/audit_trail.py     Audit log screen and export
+ui/views/users.py           User management
+ui/views/settings.py        Own profile, password, appearance, session
+ui/views/calendar.py        Calendar window
+
+docs/migrations/            SQL to run once in Supabase
+docs/MONITORING_CHANGES.md  Decisions, tables, testing, limitations
+docs/IMPLEMENTATION_NOTES.md Earlier accounting/approval notes
+README.md                   Setup and feature guide
+SYSTEM_FLOW_AND_CONTENTS.txt  This file
+
+
+--------------------------------------------------------------------------------
+13. ENVIRONMENT VARIABLES (.env)
+--------------------------------------------------------------------------------
+
+  SUPABASE_DB_URL     required, Supabase Session Pooler PostgreSQL URI
+  SMTP_HOST           required for email, e.g. smtp.gmail.com
+  SMTP_PORT           587 (STARTTLS) or 465 (SSL)
+  SMTP_USE_SSL        true only for port 465
+  SMTP_USERNAME       mailbox used to sign in to the SMTP server
+  SMTP_PASSWORD       SMTP password / Gmail App Password (spaces ignored)
+  SMTP_FROM_EMAIL     From address; defaults to SMTP_USERNAME
+
+  Optional application tuning (defaults in brackets):
+  FUNDTRACK_WARNING_PERCENT  [75]   utilization warning level
+  FUNDTRACK_CRITICAL_PERCENT [90]   utilization critical level
+  FUNDTRACK_FULL_PERCENT     [100]  fully utilized level
+
+  .env is git-ignored and must never be shared or committed.
+
+
+--------------------------------------------------------------------------------
+14. KNOWN LIMITS
+--------------------------------------------------------------------------------
+
+  - Single-school system: every record belongs to this one organization, so
+    access is enforced by role, not by a tenant/organization column.
+  - The desktop client holds the database connection string. Anyone with
+    .env has those credentials, which is why it is not distributed.
+  - Receipts live in the database (5 MB each) rather than in a Supabase
+    Storage bucket, because a bucket needs the service-role key inside the
+    desktop app and Storage policies cannot identify a user without a
+    Supabase Auth session.
+  - There is no background scheduler: calendar reminders are sent when the
+    dashboard is opened, once per session. Overdue liquidations are computed
+    whenever a screen is opened, so they update by themselves.
+  - Email depends on the SMTP credentials; when mail is not configured the
+    in-app record and notifications still work.
+  - A school with only one administrator cannot approve that administrator's
+    own requests until a second administrator exists.
+
+================================================================================
+End of file.
+================================================================================

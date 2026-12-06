@@ -1,0 +1,17 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Python cache / virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local exports and generated artifacts
+*.pdf
+*.xlsx
+
+# Remembered login identifier (never passwords or tokens)
+.fundtrack_prefs.json
